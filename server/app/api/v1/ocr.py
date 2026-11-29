@@ -10,6 +10,7 @@ V2에서는 사진을 올리면 RabbitMQ에 작업이 들어가고 Worker가 같
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -144,7 +145,11 @@ def _remote_ocr(data: bytes) -> dict:
         if e.code == 422:
             raise ImageUnreadable(e.read().decode(errors="replace")) from e
         raise EngineUnavailable(f"ocr 컨테이너가 오류를 돌려줬습니다 (HTTP {e.code})") from e
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (OSError, http.client.HTTPException) as e:
+        # 연결 거부 · 시간 초과(URLError · TimeoutError)와 답을 받는 중에 끊긴 경우(RemoteDisconnected · ConnectionResetError ·
+        # IncompleteRead: 컨테이너 재시작 · 메모리 부족). 끊긴 경우는 urllib이 URLError로 감싸지 않아서 OSError로 받는다
         raise EngineUnavailable(
             f"ocr 컨테이너에 연결하지 못했거나 답이 없습니다 ({e}). 꺼져 있다면: docker compose --profile ocr up -d ocr"
         ) from e
+    except ValueError as e:  # 답이 JSON이 아님
+        raise EngineUnavailable("ocr 컨테이너의 답을 읽지 못했습니다. docker compose restart ocr 후 다시 해 주세요") from e
