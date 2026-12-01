@@ -315,12 +315,18 @@ def menu_question(text: str, room: RoomData) -> str | None:
     """"수아는 아침 안 먹었어"처럼 사람은 있는데 품목이 없으면, 무엇을 물을지와 답하면 무엇을 할지 같이 묻는다.
 
     예: "아침 메뉴가 무엇인가요? 알려 주시면 수아를 그 메뉴에서 뺄게요."
+
+    "안 먹" 앞의 말이 이미 정산방 품목이면 None을 돌려준다. 품목을 모르는 게 아니라 문장의 다른 부분
+    (예: "고기를 조금만 먹었어")을 못 알아들은 것이라, 그 품목을 다시 물으면 엉뚱한 질문이 된다.
+    이때는 모델의 질문이나 기본 안내를 그대로 쓴다 (12/1 실제 EXAONE 시험).
     """
     names = [n for _, n in room.members if n in text]
     if not names or not any(k in text for k in ("안 먹", "안 마", "안먹", "안마")):
         return None
     m = WHICH.search(text)
     word = m.group(1) if m and not any(n in m.group(1) for n in names) else None
+    if word and _item_names_in(word, room):
+        return None
     who = _josa(", ".join(names), "을", "를")
     return f"{word + ' 메뉴가 무엇인가요' if word else '어떤 메뉴인가요'}? 알려 주시면 {who} 그 메뉴에서 뺄게요."
 
