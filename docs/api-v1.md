@@ -52,7 +52,7 @@
 | 422 | `CHECK_EMPTY` | 아무도 체크하지 않은 품목이 있음 |
 | 422 | `NO_CONFIRMED_RECEIPTS` | 확정된 영수증 없이 '다시 계산' |
 | 500 | `INTERNAL_ERROR` | 그 밖의 서버 오류 |
-| 503 | `OCR_UNAVAILABLE` | 사진 자동 인식: 서버에 고른 OCR 엔진이 설치되어 있지 않음 |
+| 503 | `OCR_UNAVAILABLE` | 사진 자동 인식: 서버에 고른 OCR 엔진이 설치되어 있지 않거나, `remote`인데 ocr 컨테이너가 꺼져 있거나 답이 없음 |
 
 ---
 
@@ -306,7 +306,7 @@ OCR은 입력을 돕는 초안으로만 쓰고, 가게 이름은 사용자가 �
 
 | 칸 | 값 | 뜻 |
 | --- | --- | --- |
-| `engine` | `stub` · `tesseract` · `easyocr`. 비우면 서버 설정 `OCR_ENGINE` (기본 `stub`: 고정 초안) | 글자를 읽을 엔진 |
+| `engine` | `stub` · `tesseract` · `easyocr` · `remote`(ocr 컨테이너의 PaddleOCR, `--profile ocr`로 켬). 비우면 서버 설정 `OCR_ENGINE` (기본 `stub`: 고정 초안) | 글자를 읽을 엔진 |
 | `save` | `false`(기본) · `true` | `true`면 읽은 초안으로 이 영수증의 총액 · 품목을 바꿔 저장 (가게 이름은 그대로) |
 
 받는 것 `200`:
@@ -360,6 +360,7 @@ OCR은 입력을 돕는 초안으로만 쓰고, 가게 이름은 사용자가 �
 - `422 IMAGE_UNREADABLE` · `503 OCR_UNAVAILABLE`
 
 실제 엔진은 장당 평균 15.5초(가장 느린 장 26.5초)라 로딩 표시가 필요합니다. 지금은 요청 안에서 기다렸다가 답하고, 작업 큐(Worker) 방식이 정해지면 이 절을 고칩니다.
+`remote`는 ocr 컨테이너의 답을 최대 120초 기다리고, 넘으면 `503 OCR_UNAVAILABLE`을 돌려줍니다.
 
 ---
 

@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import http.client
+import io
+import json
+import urllib.error
+
 import pytest
 
 from app import storage
 from app.api.v1 import ocr as ocr_api
-from app.ocr.engines import EngineUnavailable
+from app.ocr import run_ocr
+from app.ocr.engines import EngineUnavailable, get_engine
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
@@ -57,5 +63,48 @@ def test_engine_unavailable(client, api, monkeypatch):
 
     monkeypatch.setattr(ocr_api, "get_engine", broken)
     res = client.post(upload(client, api) + "/ocr", params={"engine": "tesseract"})
+    assert res.status_code == 503
+    assert res.json()["error"]["code"] == "OCR_UNAVAILABLE"
+
+
+def test_remote_engine(client, api, monkeypatch):
+    """remote(OCR_ENGINE=remote): 사진을 ocr 컨테이너로 보내고, 받은 결과를 그대로 돌려준다."""
+    sent = []
+
+    def fake_urlopen(req, timeout):
+        sent.append(req)
+        return io.BytesIO(json.dumps(run_ocr(b"", get_engine("stub")).to_dict()).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    res = client.post(upload(client, api) + "/ocr", params={"engine": "remote"})
+    assert res.status_code == 200
+    assert res.json()["draft"]["total_amount"] == 93000
+    assert sent[0].full_url.endswith("/ocr") and sent[0].data == PNG
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (urllib.error.URLError(ConnectionRefusedError()), 503, "OCR_UNAVAILABLE"),  # 컨테이너가 꺼져 있음
+        (urllib.error.HTTPError("http://ocr:8000/ocr", 422, "", {}, io.BytesIO(b"{}")), 422, "IMAGE_UNREADABLE"),
+        # 답을 받는 중에 끊김 (컨테이너 재시작 · 메모리 부족). urllib이 URLError로 감싸지 않고 그대로 올린다
+        (http.client.RemoteDisconnected("Remote end closed connection without response"), 503, "OCR_UNAVAILABLE"),
+        (ConnectionResetError(104, "Connection reset by peer"), 503, "OCR_UNAVAILABLE"),
+    ],
+)
+def test_remote_engine_errors(client, api, monkeypatch, error, status, code):
+    def fail(req, timeout):
+        raise error
+
+    monkeypatch.setattr("urllib.request.urlopen", fail)
+    res = client.post(upload(client, api) + "/ocr", params={"engine": "remote"})
+    assert res.status_code == status
+    assert res.json()["error"]["code"] == code
+
+
+def test_remote_engine_bad_answer(client, api, monkeypatch):
+    """ocr 컨테이너가 JSON이 아닌 답을 주면 500이 아니라 503으로 알린다."""
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout: io.BytesIO(b"<html>502 Bad Gateway</html>"))
+    res = client.post(upload(client, api) + "/ocr", params={"engine": "remote"})
     assert res.status_code == 503
     assert res.json()["error"]["code"] == "OCR_UNAVAILABLE"
