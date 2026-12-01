@@ -562,6 +562,17 @@ def test_menu_question_says_what_happens_next(api, room, receipt, monkeypatch, m
     assert got["message"] == "아침 메뉴가 무엇인가요? 알려 주시면 수아를 그 메뉴에서 뺄게요."
 
 
+def test_menu_question_skips_item_already_in_room(api, room, receipt, monkeypatch):
+    """12/1 실제 EXAONE: '현우는 소주 안먹었고 수아는 고기를 조금만 먹었어'에서 모델이 되물으면,
+    소주는 이미 품목이라 '소주 메뉴가 무엇인가요?'로 바꾸지 않고 모델 질문을 그대로 보낸다."""
+    question = "수아는 고기를 얼마나 먹었나요?"
+    model_says(monkeypatch, {"status": "NEEDS_CLARIFICATION", "proposals": [],
+                             "clarification": {"question": question, "missing": ["ratio"]}})
+    got = ask(api, room, "현우는 소주 안먹었고 수아는 고기를 조금만 먹었어").json()
+    assert got["status"] == "NEEDS_CLARIFICATION"
+    assert got["message"] == question
+
+
 def test_paid_with_restated_result_is_merged(api, room, lodging, monkeypatch):
     """'현우랑 수아는 숙소비를 보냈어 민수만 보내면 돼' → 모델이 PAID와 EQUAL(민수)을 같이 내도 이미 보냄 하나로."""
     a, b, c, d = ids(room)
