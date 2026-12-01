@@ -50,6 +50,7 @@ export default function ReceiptDetail() {
       {r.photo_url && <img src={photoSrc(r.photo_url)} alt="올린 영수증 사진" className="card detail-photo" />}
 
       <div className="card lines-card">
+        {r.items.length === 0 && <p className="muted-14" style={{ margin: 0 }}>품목 미입력</p>}
         {r.items.map((it) => (
           <div key={it.id} className={`line${it.kind === 'DISCOUNT' ? ' line--discount' : ''}`}>
             <span>{it.name}</span><span>{won(it.amount)}</span>
@@ -69,9 +70,14 @@ export default function ReceiptDetail() {
         <>
           <div className="grid-2" style={{ gap: 12 }}>
             <div className="sum-box"><span className="muted-13">품목 합</span><span className="sum-box__value">{won(items_sum)}원</span></div>
-            <div className="sum-box"><span className="muted-13">총액</span><span className="sum-box__value">{won(r.total_amount)}원</span></div>
+            <div className="sum-box"><span className="muted-13">총액</span><span className="sum-box__value">{r.total_amount == null ? '미입력' : `${won(r.total_amount)}원`}</span></div>
           </div>
-          {is_matched ? (
+          {difference == null ? (
+            <div className="notice-warn" role="alert">
+              <WarnIcon />
+              <p>총액을 입력해야 확정할 수 있어요. 고치기를 눌러 채워주세요</p>
+            </div>
+          ) : is_matched ? (
             <div className="notice-ok"><CheckIcon size={20} /> 합계가 맞아요</div>
           ) : (
             <div className="notice-warn" role="alert">
@@ -86,7 +92,7 @@ export default function ReceiptDetail() {
       )}
 
       <div className="spacer" />
-      <ErrorText error={actionError} />
+      <ErrorText error={actionError} labels={{ total_amount: '총액', items: '품목' }} />
       {confirmed ? (
         <>
           <button type="button" className="btn-secondary btn-secondary--lg btn-danger" disabled={busy} onClick={unconfirm}>확정 취소</button>

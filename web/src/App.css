@@ -209,6 +209,18 @@
 .photo-card--big { position: sticky; top: 8px; z-index: 2; flex-direction: column; align-items: stretch; }
 .photo-card--big .photo-card__img { width: 100%; height: auto; max-height: 35vh; object-fit: contain; }
 .photo-card--big .photo-card__actions { flex-direction: row; justify-content: flex-end; }
+.photo-card__zoom { flex: none; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 4px; }
+.photo-card--big .photo-card__zoom { cursor: zoom-out; }
+.photo-card__zoom:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+/* 새 영수증: 사진 고르기 칸 */
+.photo-pick {
+  display: flex; align-items: center; justify-content: center; min-height: 160px; padding: 12px;
+  border-style: dashed; border-color: var(--line-strong); cursor: pointer;
+}
+.photo-pick:focus-within { outline: 2px solid var(--text); outline-offset: 2px; }
+.photo-pick__img { max-width: 100%; max-height: 240px; object-fit: contain; border-radius: 4px; }
+/* 사진을 읽은 뒤 서버가 준 확인할 곳 */
+.ocr-warnings { flex-direction: column; gap: 4px; margin: 0; padding-left: 32px; font-size: 14px; line-height: 1.6; }
 
 .payer-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .payer-btn {

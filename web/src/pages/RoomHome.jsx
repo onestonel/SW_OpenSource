@@ -76,7 +76,9 @@ function Room({ room, receipts }) {
               <span className="muted-13">결제 {r.payer.name} · 품목 {r.items.filter((it) => it.kind === 'ITEM').length}개</span>
             </div>
             <div className="receipt-card__right">
-              <span className="strong-16">{won(r.total_amount)}원</span>
+              {r.total_amount == null
+                ? <span className="muted-14">총액 미입력</span>
+                : <span className="strong-16">{won(r.total_amount)}원</span>}
               <StatusBadge status={r.status} />
             </div>
           </Link>

@@ -35,7 +35,7 @@ function receiptOut(r, rc) {
     id: rc.id, store_name: rc.store_name, payer: { id: payer.id, name: payer.name }, status: rc.status,
     total_amount: rc.total_amount,
     items: rc.items.map(({ id, name, amount, kind }) => ({ id, name, amount, kind })),
-    check: { items_sum, difference: rc.total_amount - items_sum, is_matched: items_sum === rc.total_amount },
+    check: { items_sum, difference: rc.total_amount == null ? null : rc.total_amount - items_sum, is_matched: items_sum === rc.total_amount },
     photo_url: photos[`${r.room_token}/${rc.id}`] ?? null,
     created_at: rc.created_at,
   }
@@ -85,15 +85,19 @@ function interpretStub(r, said, previous) {
   return out('PARSED', '이렇게 바꿀까요?', changes)
 }
 
-// 서버 검사 5개 (api-v1.md 3장)
-function validateReceipt(r, body) {
+// 만들기 · 고치기 검사 (api-v1.md 영수증 만들기). 총액 · 품목은 비어도 되고, 확정할 때 검사한다
+function validateReceipt(r, body, self) {
+  const name = body.store_name?.trim()
+  if (!name) invalid('가게 이름을 입력해주세요.')
   if (!r.members.some((m) => m.id === body.payer_member_id)) invalid('결제자를 골라주세요.')
   const items = body.items ?? []
-  if (!items.some((it) => it.kind === 'ITEM')) invalid('품목을 1개 이상 입력해주세요.')
   if (items.some((it) => !it.name?.trim())) invalid('품목 이름을 입력해주세요.')
   if (items.some((it) => !Number.isInteger(it.amount) || (it.kind === 'ITEM' ? it.amount <= 0 : it.amount >= 0)))
     invalid('품목 금액은 0보다 크게, 할인은 0보다 작게 입력해주세요.')
-  if (!Number.isInteger(body.total_amount) || body.total_amount <= 0) invalid('총액을 입력해주세요.')
+  if (body.total_amount != null && (!Number.isInteger(body.total_amount) || body.total_amount <= 0)) invalid('총액은 0보다 크게 입력해주세요.')
+  // 같은 가게 이름은 만들 때와 이름을 바꿀 때만 막는다
+  if (name !== self?.store_name && r.receipts.some((x) => x !== self && x.store_name === name))
+    fail(409, 'STORE_NAME_DUPLICATE', `이 정산방에 '${name}' 영수증이 이미 있습니다. '${name} 2'처럼 다른 이름을 적어 주세요.`, { store_name: '같은 이름의 영수증이 이미 있습니다' })
 }
 
 // shortcut: 진짜 정산 규칙(남는 원 · 10원 올림)은 서버가 한다. 여기는 화면 확인용으로 나머지를 버리는 단순 계산
@@ -168,9 +172,9 @@ const routes = [
     validateReceipt(r, body)
     const all = r.members.map((m) => m.id)
     const rc = {
-      id: db.seq++, store_name: body.store_name?.trim() || '영수증', payer_member_id: body.payer_member_id,
-      total_amount: body.total_amount, status: 'CHECKING', created_at: now(),
-      items: body.items.map((it) => ({ ...it, id: db.seq++, member_ids: all })),
+      id: db.seq++, store_name: body.store_name.trim(), payer_member_id: body.payer_member_id,
+      total_amount: body.total_amount ?? null, status: 'CHECKING', created_at: now(),
+      items: (body.items ?? []).map((it) => ({ ...it, id: db.seq++, member_ids: all })),
     }
     r.receipts.push(rc)
     return receiptOut(r, rc)
@@ -178,13 +182,13 @@ const routes = [
   ['GET', /^\/rooms\/([^/]+)\/receipts\/(\d+)$/, (_db, [r, rc]) => receiptOut(r, rc)],
   ['PUT', /^\/rooms\/([^/]+)\/receipts\/(\d+)$/, (db, [r, rc], body) => {
     if (rc.status === 'CONFIRMED') fail(409, 'RECEIPT_CONFIRMED', '확정된 영수증이에요. 먼저 확정 취소를 눌러주세요.')
-    validateReceipt(r, body)
+    validateReceipt(r, body, rc)
     const all = r.members.map((m) => m.id)
     const old = Object.fromEntries(rc.items.map((it) => [it.id, it]))
     Object.assign(rc, {
-      store_name: body.store_name?.trim() || '영수증', payer_member_id: body.payer_member_id, total_amount: body.total_amount,
+      store_name: body.store_name.trim(), payer_member_id: body.payer_member_id, total_amount: body.total_amount ?? null,
       // id가 있는 줄은 체크 유지, 없는 줄은 전원 체크, 보내지 않은 줄은 지움
-      items: body.items.map((it) => ({ ...it, id: old[it.id] ? it.id : db.seq++, member_ids: old[it.id]?.member_ids ?? all })),
+      items: (body.items ?? []).map((it) => ({ ...it, id: old[it.id] ? it.id : db.seq++, member_ids: old[it.id]?.member_ids ?? all })),
     })
     return receiptOut(r, rc)
   }],
@@ -194,6 +198,15 @@ const routes = [
     return null
   }],
   ['POST', /^\/rooms\/([^/]+)\/receipts\/(\d+)\/confirm$/, (_db, [r, rc]) => {
+    if (rc.status === 'CONFIRMED') return receiptOut(r, rc)
+    const missing = {
+      ...(rc.total_amount == null ? { total_amount: '총액을 입력해 주세요' } : {}),
+      ...(rc.items.some((it) => it.kind === 'ITEM') ? {} : { items: '품목을 1개 이상 넣어 주세요' }),
+    }
+    if (Object.keys(missing).length) {
+      const what = Object.keys(missing).length === 2 ? '총액과 품목을 입력해야' : missing.total_amount ? '총액을 입력해야' : '품목을 1개 이상 넣어야'
+      fail(409, 'RECEIPT_INCOMPLETE', `${what} 확정할 수 있습니다.`, missing)
+    }
     rc.status = 'CONFIRMED'
     r.stale = true
     return receiptOut(r, rc)
@@ -210,6 +223,16 @@ const routes = [
     if (file.size > 10 * 1024 * 1024) fail(413, 'FILE_TOO_LARGE', '사진은 10MB 이하만 올릴 수 있어요.')
     photos[`${r.room_token}/${rc.id}`] = URL.createObjectURL(file)
     return { photo_url: photos[`${r.room_token}/${rc.id}`] }
+  }],
+  // 사진 읽기 흉내: 서버 OCR_ENGINE=stub의 고정 초안으로 총액 · 품목을 채운다 (가게 이름은 그대로)
+  ['POST', /^\/rooms\/([^/]+)\/receipts\/(\d+)\/photo\/ocr\?save=true$/, (db, [r, rc]) => {
+    if (rc.status === 'CONFIRMED') fail(409, 'RECEIPT_CONFIRMED', '확정된 영수증이에요. 먼저 확정 취소를 눌러주세요.')
+    if (!photos[`${r.room_token}/${rc.id}`]) fail(404, 'NOT_FOUND', '사진을 찾을 수 없습니다.')
+    const all = r.members.map((m) => m.id)
+    const draft = [['삼겹살', 48000], ['목살', 32000], ['된장찌개', 3000], ['맥주', 15000], ['제휴할인', -5000]]
+    rc.total_amount = 93000
+    rc.items = draft.map(([name, amount]) => ({ id: db.seq++, name, amount, kind: amount < 0 ? 'DISCOUNT' : 'ITEM', member_ids: all }))
+    return { warnings: [], receipt: receiptOut(r, rc) }
   }],
   ['GET', /^\/rooms\/([^/]+)\/checks$/, (_db, [r]) => checksOut(r)],
   ['PUT', /^\/rooms\/([^/]+)\/checks$/, (_db, [r], body) => {
