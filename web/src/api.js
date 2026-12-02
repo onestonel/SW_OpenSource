@@ -73,6 +73,9 @@ export const api = {
     form.append('file', file)
     return request('POST', `${room(t)}/receipts/${id}/photo`, form)
   },
+  // 올린 사진을 읽어 총액 · 품목을 이 영수증에 저장한다 (가게 이름은 그대로).
+  // 서버는 ocr 컨테이너를 120초까지 기다려서, 화면은 그보다 조금 길게 150초
+  readPhoto: (t, id) => request('POST', `${room(t)}/receipts/${id}/photo/ocr?save=true`, undefined, 150000),
 
   getChecks: (t) => request('GET', `${room(t)}/checks`),
   saveChecks: (t, items) => request('PUT', `${room(t)}/checks`, { items }),

@@ -93,3 +93,17 @@ test('AI 총무: 이미 보낸 돈 · 되묻고 이어서 답하기 · 적용', 
   const ans = await req('POST', `${t}/checks/interpret`, { text: '해장국이랑 김밥', previous: q.text })
   assert.deepEqual(ans.changes.map((x) => x.after_member_ids), [[a, b, c], [a, b, c]])
 })
+
+test('새 영수증 흐름: 가게 이름 · 결제자만으로 만들기 · 같은 이름 409 · 빈 영수증 확정 409', async () => {
+  const room = await req('POST', '/rooms', { name: '흐름', members: ['A', 'B'] })
+  const t = `/rooms/${room.room_token}`
+  const a = room.members[0].id
+  const rc = await req('POST', `${t}/receipts`, { store_name: ' 카페 ', payer_member_id: a })
+  assert.equal(rc.total_amount, null)
+  assert.equal(rc.check.difference, null)
+  await assert.rejects(req('POST', `${t}/receipts`, { store_name: '카페', payer_member_id: a }), { status: 409, code: 'STORE_NAME_DUPLICATE' })
+  await assert.rejects(req('POST', `${t}/receipts/${rc.id}/confirm`), { status: 409, code: 'RECEIPT_INCOMPLETE', fields: { total_amount: '총액을 입력해 주세요', items: '품목을 1개 이상 넣어 주세요' } })
+  // 이름을 그대로 두고 고치면 같은 이름 검사를 하지 않는다
+  await req('PUT', `${t}/receipts/${rc.id}`, { store_name: '카페', payer_member_id: a, total_amount: 5000, items: [{ name: '커피', amount: 5000, kind: 'ITEM' }] })
+  assert.equal((await req('POST', `${t}/receipts/${rc.id}/confirm`)).status, 'CONFIRMED')
+})
