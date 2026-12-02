@@ -207,7 +207,7 @@ function SayBox({ token, members, chat, setChat, onApplied }) {
           placeholder={previous ? '답을 입력하세요' : '어떤 항목을 수정할까요?'} />
         <button type="submit" className="btn-secondary say-btn" disabled={busy || !text.trim()}>{busy ? '읽는 중…' : '보내기'}</button>
       </div>
-      {busy && <p className="muted-13">AI가 읽고 있어요. 5~10초 걸려요.</p>}
+      {busy && <p className="muted-13">AI가 읽고 있어요. 10~20초 걸려요.</p>}
       <ErrorText error={error} />
       <Link to={`/rooms/${token}/ai-log`} className="muted-13" style={{ alignSelf: 'flex-end' }}>AI 현황 보기 →</Link>
     </form>
