@@ -562,13 +562,19 @@ def test_menu_question_says_what_happens_next(api, room, receipt, monkeypatch, m
     assert got["message"] == "아침 메뉴가 무엇인가요? 알려 주시면 수아를 그 메뉴에서 뺄게요."
 
 
-def test_menu_question_skips_item_already_in_room(api, room, receipt, monkeypatch):
+@pytest.mark.parametrize("text", [
+    "현우는 소주 안먹었고 수아는 고기를 조금만 먹었어",
+    "현우는 소주 전혀 안 마셨고 수아는 고기를 조금만 먹었어",
+    "현우는 소주 하나도 안 마셨고 수아는 고기를 조금만 먹었어",
+    "소주는 현우가 안 마셨고 수아는 고기를 조금만 먹었어",
+])
+def test_menu_question_skips_item_already_in_room(api, room, receipt, monkeypatch, text):
     """12/1 실제 EXAONE: '현우는 소주 안먹었고 수아는 고기를 조금만 먹었어'에서 모델이 되물으면,
     소주는 이미 품목이라 '소주 메뉴가 무엇인가요?'로 바꾸지 않고 모델 질문을 그대로 보낸다."""
     question = "수아는 고기를 얼마나 먹었나요?"
     model_says(monkeypatch, {"status": "NEEDS_CLARIFICATION", "proposals": [],
                              "clarification": {"question": question, "missing": ["ratio"]}})
-    got = ask(api, room, "현우는 소주 안먹었고 수아는 고기를 조금만 먹었어").json()
+    got = ask(api, room, text).json()
     assert got["status"] == "NEEDS_CLARIFICATION"
     assert got["message"] == question
 
