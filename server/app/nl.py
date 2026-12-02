@@ -316,17 +316,18 @@ def menu_question(text: str, room: RoomData) -> str | None:
 
     예: "아침 메뉴가 무엇인가요? 알려 주시면 수아를 그 메뉴에서 뺄게요."
 
-    "안 먹" 앞의 말이 이미 정산방 품목이면 None을 돌려준다. 품목을 모르는 게 아니라 문장의 다른 부분
-    (예: "고기를 조금만 먹었어")을 못 알아들은 것이라, 그 품목을 다시 물으면 엉뚱한 질문이 된다.
-    이때는 모델의 질문이나 기본 안내를 그대로 쓴다 (12/1 실제 EXAONE 시험).
+    문장에 이미 정산방 품목이 있으면 None을 돌려준다. 품목을 모르는 게 아니라 문장의 다른 부분
+    (예: "고기를 조금만 먹었어")을 못 알아들은 것이라, 메뉴를 다시 물으면 엉뚱한 질문이 된다.
+    "안 먹" 바로 앞 낱말만 보면 "소주 전혀 안 마셨고"처럼 사이에 말이 끼는 경우를 놓쳐서 문장 전체를 본다.
+    이때는 모델의 질문이나 기본 안내를 그대로 쓴다 (12/1 실제 EXAONE 시험, #53 리뷰).
     """
     names = [n for _, n in room.members if n in text]
     if not names or not any(k in text for k in ("안 먹", "안 마", "안먹", "안마")):
         return None
+    if _item_names_in(text, room):  # 문장에 이미 정산방 품목이 있으면 메뉴를 묻지 않는다
+        return None
     m = WHICH.search(text)
     word = m.group(1) if m and not any(n in m.group(1) for n in names) else None
-    if word and _item_names_in(word, room):
-        return None
     who = _josa(", ".join(names), "을", "를")
     return f"{word + ' 메뉴가 무엇인가요' if word else '어떤 메뉴인가요'}? 알려 주시면 {who} 그 메뉴에서 뺄게요."
 
