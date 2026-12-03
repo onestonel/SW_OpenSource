@@ -562,6 +562,23 @@ def test_menu_question_says_what_happens_next(api, room, receipt, monkeypatch, m
     assert got["message"] == "아침 메뉴가 무엇인가요? 알려 주시면 수아를 그 메뉴에서 뺄게요."
 
 
+@pytest.mark.parametrize("text", [
+    "현우는 소주 안먹었고 수아는 고기를 조금만 먹었어",
+    "현우는 소주 전혀 안 마셨고 수아는 고기를 조금만 먹었어",
+    "현우는 소주 하나도 안 마셨고 수아는 고기를 조금만 먹었어",
+    "소주는 현우가 안 마셨고 수아는 고기를 조금만 먹었어",
+])
+def test_menu_question_skips_item_already_in_room(api, room, receipt, monkeypatch, text):
+    """12/1 실제 EXAONE: '현우는 소주 안먹었고 수아는 고기를 조금만 먹었어'에서 모델이 되물으면,
+    소주는 이미 품목이라 '소주 메뉴가 무엇인가요?'로 바꾸지 않고 모델 질문을 그대로 보낸다."""
+    question = "수아는 고기를 얼마나 먹었나요?"
+    model_says(monkeypatch, {"status": "NEEDS_CLARIFICATION", "proposals": [],
+                             "clarification": {"question": question, "missing": ["ratio"]}})
+    got = ask(api, room, text).json()
+    assert got["status"] == "NEEDS_CLARIFICATION"
+    assert got["message"] == question
+
+
 def test_paid_with_restated_result_is_merged(api, room, lodging, monkeypatch):
     """'현우랑 수아는 숙소비를 보냈어 민수만 보내면 돼' → 모델이 PAID와 EQUAL(민수)을 같이 내도 이미 보냄 하나로."""
     a, b, c, d = ids(room)
@@ -726,3 +743,52 @@ def test_item_inside_longer_name_is_not_changed(api, room, monkeypatch):
     assert names("아이스커피", "수아는 아이스커피 안 마셨어") == ["아이스커피"]
     assert names("커피", "수아는 아이스커피 안 마셨어") == ["아이스커피"]  # 모델이 짧은 이름을 골라도 문장대로
     assert names("커피", "수아는 커피랑 아이스커피 안 마셨어") == ["아이스커피", "커피"]
+
+
+# ------------------------------------------------------------------ 품목 별칭 (기름값 → 휘발유)
+
+@pytest.fixture
+def fuel(api, room) -> dict:
+    """현우(3번)가 휘발유 60,000원을 결제한 주유소 영수증. 4명 모두 체크."""
+    body = {"store_name": "주유소", "payer_member_id": ids(room)[2], "total_amount": 60000,
+            "items": [{"name": "휘발유", "amount": 60000}]}
+    r = api.post(f"/rooms/{room['room_token']}/receipts", body).json()
+    return api.post(f"/rooms/{room['room_token']}/receipts/{r['id']}/confirm", expect=200).json()
+
+
+@pytest.mark.parametrize("text", ["기름값은 현우 빼고", "주유비는 현우 빼고", "현우는 운전했으니까 기름 빼고"])
+def test_fuel_alias_with_model(api, room, receipt, fuel, monkeypatch, text):
+    """영수증에는 '휘발유'로 찍혀도 "기름값"이라고 말하면 휘발유 변경안이 나온다 (12/2 시연 준비)."""
+    m = ids(room)
+    gas = fuel["items"][0]["id"]
+    model_says(monkeypatch, parsed({"receipt_item_id": gas, "type": "EXCLUDE",
+                                    "params": {"member_ids": [m[2]]}, "evidence": "현우 빼고"}))
+    got = ask(api, room, text).json()
+    assert got["status"] == "PARSED"
+    assert [(c["item_id"], c["after_member_ids"]) for c in got["changes"]] == [(gas, [m[0], m[1], m[3]])]
+
+
+def test_fuel_alias_with_stub(api, room, receipt, fuel):
+    """모델 없이(stub)도 "기름값"을 휘발유로 본다."""
+    m = ids(room)
+    got = ask(api, room, "기름값은 현우 빼고").json()
+    assert got["status"] == "PARSED"
+    assert [c["name"] for c in got["changes"]] == ["휘발유"]
+    assert got["changes"][0]["after_member_ids"] == [m[0], m[1], m[3]]
+
+
+def test_fuel_alias_without_fuel_item_asks_again(api, room, receipt, monkeypatch):
+    """정산방에 기름 품목이 없으면 "기름값"이라고 해도 다른 품목으로 바꾸지 않고 다시 묻는다."""
+    m = ids(room)
+    soju = next(i["id"] for i in receipt["items"] if i["name"] == "소주")
+    model_says(monkeypatch, parsed({"receipt_item_id": soju, "type": "EXCLUDE",
+                                    "params": {"member_ids": [m[2]]}, "evidence": "현우 빼고"}))
+    got = ask(api, room, "기름값은 현우 빼고").json()
+    assert got["status"] != "PARSED"
+
+
+def test_item_names_in_alias_counts_once():
+    room = nl.RoomData(members=[(1, "현우")], items=[nl.Item(1, "휘발유", 60000, 1, "주유소", [1]), nl.Item(2, "기름떡볶이", 9000, 2, "분식", [1])])
+    assert nl._item_names_in("기름떡볶이는 현우 빼고", room) == {"기름떡볶이"}
+    assert nl._item_names_in("기름값은 현우 빼고", room) == {"휘발유"}
+    assert nl._item_names_in("휘발유는 현우 빼고", room) == {"휘발유"}

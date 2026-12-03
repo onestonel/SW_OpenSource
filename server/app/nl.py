@@ -251,7 +251,8 @@ def fallback_enabled() -> bool:
 def _call_stub(room: RoomData, text: str) -> str:
     """모델 없이 화면 · 테스트를 만들 때 쓰는 간단한 흉내. 실제 시연은 llama로 한다."""
     who = [i for i, n in room.members if n in text]
-    what = [it for it in room.items if it.name in text]
+    said = _item_names_in(text, room)
+    what = [it for it in room.items if it.name in said]
     has = lambda *keys: any(k in text for k in keys)  # noqa: E731
     if who and not what:
         question = menu_question(text, room) or "어떤 품목인지 알려 주세요."
@@ -315,9 +316,16 @@ def menu_question(text: str, room: RoomData) -> str | None:
     """"수아는 아침 안 먹었어"처럼 사람은 있는데 품목이 없으면, 무엇을 물을지와 답하면 무엇을 할지 같이 묻는다.
 
     예: "아침 메뉴가 무엇인가요? 알려 주시면 수아를 그 메뉴에서 뺄게요."
+
+    문장에 이미 정산방 품목이 있으면 None을 돌려준다. 품목을 모르는 게 아니라 문장의 다른 부분
+    (예: "고기를 조금만 먹었어")을 못 알아들은 것이라, 메뉴를 다시 물으면 엉뚱한 질문이 된다.
+    "안 먹" 바로 앞 낱말만 보면 "소주 전혀 안 마셨고"처럼 사이에 말이 끼는 경우를 놓쳐서 문장 전체를 본다.
+    이때는 모델의 질문이나 기본 안내를 그대로 쓴다 (12/1 실제 EXAONE 시험, #53 리뷰).
     """
     names = [n for _, n in room.members if n in text]
     if not names or not any(k in text for k in ("안 먹", "안 마", "안먹", "안마")):
+        return None
+    if _item_names_in(text, room):  # 문장에 이미 정산방 품목이 있으면 메뉴를 묻지 않는다
         return None
     m = WHICH.search(text)
     word = m.group(1) if m and not any(n in m.group(1) for n in names) else None
@@ -325,13 +333,32 @@ def menu_question(text: str, room: RoomData) -> str | None:
     return f"{word + ' 메뉴가 무엇인가요' if word else '어떤 메뉴인가요'}? 알려 주시면 {who} 그 메뉴에서 뺄게요."
 
 
+# 사람들이 품목 이름 대신 자주 쓰는 말 → 그 말이 가리키는 품목 이름에 들어 있는 낱말.
+# 예를 들어 영수증에는 '휘발유'로 찍혀도 사람은 "기름값은 지훈이 빼고"처럼 말한다 (12/2 시연 준비).
+# 긴 말부터 찾고 지워서, '기름값'을 찾은 뒤 그 안의 '기름'을 한 번 더 세지 않는다.
+ITEM_ALIASES: dict[str, tuple[str, ...]] = {
+    "기름값": ("휘발유", "경유", "주유", "LPG"),
+    "주유비": ("휘발유", "경유", "주유", "LPG"),
+    "기름": ("휘발유", "경유", "주유", "LPG"),
+}
+
+
 def _item_names_in(text: str, room: RoomData) -> set[str]:
-    """문장에 나온 품목 이름. 긴 이름부터 찾고 지워서, '아이스커피'만 말하면 그 안의 '커피'는 나온 것으로 보지 않는다."""
+    """문장에 나온 품목 이름. 긴 이름부터 찾고 지워서, '아이스커피'만 말하면 그 안의 '커피'는 나온 것으로 보지 않는다.
+
+    품목 이름이 그대로 없어도 ITEM_ALIASES의 말(예: 기름값)이 있으면, 이름에 그 말이 가리키는 낱말(예: 휘발유)이
+    들어간 품목을 나온 것으로 본다.
+    """
     left, found = text, set()
-    for name in sorted({it.name for it in room.items}, key=len, reverse=True):
+    names = {it.name for it in room.items}
+    for name in sorted(names, key=len, reverse=True):
         if name in left:
             found.add(name)
             left = left.replace(name, "\0")
+    for alias in sorted(ITEM_ALIASES, key=len, reverse=True):
+        if alias in left:
+            found |= {n for n in names if any(k in n for k in ITEM_ALIASES[alias])}
+            left = left.replace(alias, "\0")
     return found
 
 
