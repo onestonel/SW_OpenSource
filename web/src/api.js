@@ -21,7 +21,7 @@ async function request(method, path, body, timeoutMs) {
       headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
       body: body && !isForm ? JSON.stringify(body) : body,
       // 서버가 답 없이 멈춰도 화면이 계속 기다리지 않게 (사진은 10MB까지라 더 길게)
-      // 문장 해석(LLM)은 노트북에서 5~10초, 처음 한 번은 더 걸려서 따로 길게 준다
+      // 문장 해석(LLM)은 노트북에서 정산방마다 첫 문장이 약 20초, 그다음은 7초 안팎이라 따로 길게 준다
       signal: AbortSignal.timeout(timeoutMs ?? (isForm ? 60000 : 10000)),
     })
   } catch (e) {

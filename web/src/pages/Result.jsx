@@ -47,7 +47,7 @@ export default function Result() {
         </div>
         <button type="button" className="btn-pill recalc-btn" disabled={busy} onClick={recalc}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 5v6h-6" /></svg>
-          {busy ? '계산 중…' : '다시 계산'}
+          {busy ? '계산 중…' : s ? '다시 계산' : '계산하기'}
         </button>
       </div>
       <ErrorText error={calcError} />
@@ -59,7 +59,7 @@ export default function Result() {
         </div>
       )}
 
-      {!s && <p className="card card-pad muted-14">정산에 넣을 영수증이 없어요</p>}
+      {!s && <p className="card card-pad muted-14">아직 계산하지 않았어요. 계산하기를 눌러주세요</p>}
 
       {s && (
         <>
